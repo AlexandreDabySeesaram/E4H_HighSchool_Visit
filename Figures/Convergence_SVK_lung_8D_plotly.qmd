@@ -1,0 +1,71 @@
+```{python}
+#| label: GreedyconvergenceSVK8D
+#| fig-cap: "Greedy convergence, one mode at a time"
+# 8D SVK lung (diaphragmatic + thoracic breathing): loss gap per L-BFGS iteration, a staircase with one step per added mode
+# CSV written by Shape_informed_NN_PGD/make_greedy_csv_8D.py
+import plotly.graph_objects as go
+import pandas as pd
+
+try:
+    data = pd.read_csv("SVK_lung_8D_greedy.csv", comment="#")
+except:
+    data = pd.read_csv("Figures/SVK_lung_8D_greedy.csv", comment="#")
+epochs = data['epochs']
+gap = data['Loss_gap']
+modes = data['Modes']
+n_max = int(modes.max())
+starts = data.groupby('Modes')['epochs'].min()                 # first iteration of each mode
+
+fig = go.Figure()
+for m, k in starts.items():                                     # mode additions
+    if m > 1:
+        fig.add_vline(x=k - 0.5, line=dict(color='#3a46f5', width=1, dash='dot'), opacity=0.35)
+
+fig.add_trace(go.Scatter(
+    x=epochs, y=gap,
+    name='Loss gap',
+    yaxis='y1',
+    mode='lines',
+    line=dict(color='#170f38', shape='hv')
+))
+
+fig.add_trace(go.Scatter(
+    x=epochs, y=modes,
+    name='Modes',
+    yaxis='y2',
+    mode='lines',
+    line=dict(color='#3a46f5', shape='hv')
+))
+
+fig.update_layout(
+    plot_bgcolor='rgba(0,0,0,0)',
+    width=560,
+    height=400,
+    margin=dict(t=10),
+    xaxis=dict(title='Iterations (L-BFGS)',
+        showgrid=True,
+        gridcolor='lightgray'),
+    yaxis=dict(
+        title=dict(
+            text='Relative loss gap',
+            font=dict(color='#170f38')),
+        type='log',
+        exponentformat='power',
+        tickfont=dict(color='#170f38'),
+        showgrid=True,
+        gridcolor='lightgray'
+    ),
+    yaxis2=dict(
+        title=dict(
+            text='Modes',
+            font=dict(color='#3a46f5')),
+        overlaying='y',
+        side='right',
+        range=[0, n_max + 1],
+        tickfont=dict(color='#3a46f5')
+    ),
+    legend=dict(x=1.12, y=0.9)
+)
+
+fig.show()
+```

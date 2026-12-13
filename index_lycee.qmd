@@ -1,0 +1,1273 @@
+---
+title: "Des poumons numériques : quand la dérivée aide les médecins"
+subtitle: "Présentation pour les lycéens"
+lang: fr
+jupyter: python3
+date: 12/09/2026
+author:
+    - name: Alexandre Daby-Seesaram <sup><span style="color:#a6ce39ff">[{{< iconify fa-brands:orcid >}}](https://orcid.org/0000-0002-2374-0971)</span></sup>
+      email: alexandre.daby-seesaram@polytechnique.edu
+      affiliations:
+        - ref: ensta
+    - name: Martin Genet <sup><span style="color:#a6ce39ff">[{{< iconify fa-brands:orcid >}}](https://orcid.org/0000-0003-2204-201X)</span></sup>
+      affiliations:
+        - ref: lms
+    - name: Katerina Skardova <sup><span style="color:#a6ce39ff">[{{< iconify fa-brands:orcid >}}](https://orcid.org/0000-0002-9870-3438)</span></sup>
+      affiliations:
+        - ref: lms
+affiliations:
+- id: lms
+  name: LMS, École Polytechnique, IP Paris
+- id: ensta
+  name: LMI, ENSTA, IP Paris
+---
+
+## Qui suis-je ?
+
+![](Figures/CV.svg){height="100%" fig-align="center"}
+
+
+## Pourquoi un « jumeau numérique » du poumon ?
+
+{{< include Template/my_notations.qmd >}}
+{{< include Template/my_colours.qmd >}}
+
+```{python}
+#| echo: false
+#| include: false
+import numpy as np
+import plotly.graph_objects as go
+
+NAVY, RED, GREEN, BLUE, GREY = "#170f38", "#CE0037", "#43B02A", "#3A46F5", "#888888"
+
+def note(text, color=NAVY, x=0.02, y=0.98):
+    return dict(text=text, xref="paper", yref="paper", x=x, y=y, xanchor="left", yanchor="top",
+                showarrow=False, align="left", font=dict(size=15, color=color),
+                bgcolor="rgba(255,255,255,0.85)", bordercolor=color, borderwidth=1)
+
+def slider_fig(static, states, labels, prefix, active=0, xr=None, yr=None, xt="", yt="",
+               width=560, height=430, label_every=5, square=False):
+    """static: traces always shown; states: list of (traces, annotations) driven by one slider."""
+    fig = go.Figure()
+    for t in static:
+        fig.add_trace(t)
+    groups = []
+    for k, (traces, _) in enumerate(states):
+        idx = []
+        for t in traces:
+            t.visible = (k == active)
+            fig.add_trace(t)
+            idx.append(len(fig.data) - 1)
+        groups.append(idx)
+    n = len(fig.data)
+    steps = []
+    for k, (_, ann) in enumerate(states):
+        vis = [True] * len(static) + [False] * (n - len(static))
+        for i in groups[k]:
+            vis[i] = True
+        lab = labels[k] if (k % label_every == 0 or k == len(states) - 1) else ""
+        steps.append(dict(method="update", label=lab, args=[{"visible": vis}, {"annotations": ann}]))
+    fig.update_layout(
+        width=width, height=height, template="plotly_white", showlegend=False,
+        margin=dict(l=50, r=20, t=20, b=20), font=dict(size=13),
+        annotations=states[active][1],
+        sliders=[dict(active=active, steps=steps, pad=dict(t=45, b=5),
+                      currentvalue=dict(visible=False),
+                      font=dict(size=11))],
+    )
+    fig.update_xaxes(range=xr, title_text=xt, zeroline=False)
+    fig.update_yaxes(range=yr, title_text=yt, zeroline=False)
+    if square:
+        fig.update_yaxes(scaleanchor="x", scaleratio=1)
+    return fig
+
+def landscape_fig(width, height, n_max=30, eta=0.2, start=(-2.5, 2.2)):
+    """Bowl-shaped 2D energy with gradient-descent iterates; top view by default, button for 3D."""
+    f = lambda x, y: 0.5*(x - 1)**2 + 2*(y - 0.5)**2 + 0.3*x*y
+    g = lambda x, y: np.array([(x - 1) + 0.3*y, 4*(y - 0.5) + 0.3*x])
+    gx, gy = np.linspace(-3, 3, 80), np.linspace(-1.5, 2.8, 70)
+    Z = f(gx[None, :], gy[:, None])
+    surf = go.Surface(x=gx, y=gy, z=Z, colorscale="Blues", showscale=False,
+                      lighting=dict(ambient=0.85, diffuse=0.35, specular=0.05, roughness=1),
+                      contours=dict(z=dict(show=True, start=0, end=float(Z.max()), size=0.75,
+                                           color=NAVY, width=1)),
+                      hoverinfo="skip")
+    lift = 0.12
+    states, labels = [], []
+    P = [np.array(start, dtype=float)]
+    for n in range(0, n_max + 1):
+        if n > 0:
+            P.append(P[-1] - eta*g(*P[-1]))
+        Q = np.array(P)
+        zq = f(Q[:, 0], Q[:, 1]) + lift
+        tr = [go.Scatter3d(x=Q[:, 0], y=Q[:, 1], z=zq, mode="lines+markers",
+                           line=dict(color=RED, width=5), marker=dict(color=RED, size=4),
+                           hoverinfo="skip")]
+        states.append((tr, [note(f"<b>Itération {n}</b><br>f = {f(*Q[-1]):.3f}", RED, x=0.78)]))
+        labels.append(str(n))
+    fig = slider_fig([surf], states, labels, "Itération ", active=0, width=width, height=height)
+    top = dict(eye=dict(x=0, y=0, z=1.7), up=dict(x=0, y=1, z=0), center=dict(x=0, y=0, z=0),
+               projection=dict(type="orthographic"))
+    persp = dict(eye=dict(x=1.5, y=-2.0, z=1.35), up=dict(x=0, y=0, z=1), center=dict(x=0, y=0, z=-0.15),
+                 projection=dict(type="perspective"))
+    fig.update_layout(
+        margin=dict(l=5, r=5, t=5, b=5),
+        scene=dict(xaxis=dict(title="x₁", range=[-3, 3]), yaxis=dict(title="x₂", range=[-1.5, 2.8]),
+                   zaxis=dict(title="f", showticklabels=False),
+                   aspectmode="manual", aspectratio=dict(x=2.1, y=1.5, z=0.9), camera=top),
+    )
+    fig.layout.sliders[0].pad = dict(t=10, b=0)
+    return fig
+
+def line(x, y, color=NAVY, width=3, dash=None):
+    return go.Scatter(x=x, y=y, mode="lines", line=dict(color=color, width=width, dash=dash), hoverinfo="skip")
+
+def dots(x, y, color=NAVY, size=11):
+    return go.Scatter(x=x, y=y, mode="markers", marker=dict(color=color, size=size), hoverinfo="x+y")
+```
+
+:::: {.columns}
+
+::: {.column width="50%"}
+
+![Un poumon malade qui respire (images de scanner)](Figures/Movies/lung-im.mp4){ height="250" loop="true" autoplay=true}
+
+:::
+
+::: {.column width="50%"}
+
+![Sa copie numérique, construite à partir des images](Figures/Movies/Lungs_digital_twin.mp4){ height="250" loop="true" autoplay=true}
+
+:::
+
+::::
+
+:::: {.columns}
+
+::: {.column width="50%"}
+
+:::: {.mybox}
+
+::: {.mybox-header}
+L'idée
+:::
+
+::: {.mybox-body}
+
+* Un **jumeau numérique** = une copie du poumon d'**un patient précis**, dans l'ordinateur
+* On peut le faire « respirer » pour :
+  * mieux comprendre la maladie
+  * tester un traitement **sans toucher au patient**
+
+:::
+
+::::
+
+:::
+
+::: {.column width="50%"}
+
+:::: {.mybox}
+
+::: {.mybox-header}
+Ce qu'il nous faut
+:::
+
+::: {.mybox-body}
+
+::: {.fragment .fade-in}
+1. [Retrouver la **forme** du poumon dans les images]{.positive}
+:::
+::: {.fragment .fade-in}
+2. [Calculer comment il se **déforme** quand on respire]{.warning}
+:::
+::: {.fragment .fade-in}
+3. [Le faire **en temps réel**, pendant la consultation]{.important}
+:::
+
+:::
+
+::::
+
+:::
+
+::::
+
+
+## Le fil rouge de cette présentation
+
+:::: {style='margin-top: 1.5em;'}
+::::
+
+:::: {.mybox}
+
+::: {.mybox-header}
+Une seule idée mathématique derrière tout ça
+:::
+
+::: {.mybox-body}
+
+<p style="text-align:center; font-size:1.5em; margin: 0.6em 0;">
+Chercher le **minimum** d'une fonction, en regardant le **signe de sa dérivée**.
+</p>
+
+:::
+
+::::
+
+:::: {style='margin-top: 1em;'}
+::::
+
+:::: {.columns}
+
+::: {.column width="33%"}
+::: {.fragment}
+**1. En physique**
+
+La nature « choisit » la position qui rend une **énergie minimale**.
+:::
+:::
+
+::: {.column width="33%"}
+::: {.fragment}
+**2. En imagerie**
+
+La forme du poumon est celle qui rend une certaine **aire minimale**.
+:::
+:::
+
+::: {.column width="33%"}
+::: {.fragment}
+**3. En méthodes numériques**
+
+Un réseau de neurones « apprend » en **descendant la pente** d'une fonction.
+:::
+:::
+
+::::
+
+
+# Partie 1 -- Ce que vous savez déjà {.part-slide}
+
++--------------------------------------------------------------+
+|  **Un modèle, c'est une fonction**                           |
++--------------------------------------------------------------+
+|  **Le modèle du poumon : beaucoup plus dur**                 |
++--------------------------------------------------------------+
+|  **Fonctions, dérivée, tangente, variations**                |
++--------------------------------------------------------------+
+|  **Descendre la pente : l'algorithme du gradient**           |
++--------------------------------------------------------------+
+
+
+## Un modèle, c'est une fonction qui prédit la physique
+
+:::: {.columns}
+
+::: {.column width="42%"}
+
+:::: {.mybox}
+
+::: {.mybox-header}
+Le lancer de balle (vu en physique)
+:::
+
+::: {.mybox-body}
+
+* **Principe fondamental de la dynamique** : $m\,\vec{a} = m\,\vec{g}$
+* On en déduit la **trajectoire** : une **parabole**, qui est notre **modèle**
+$$y = \mathcal{M}(\underbrace{\textcolor{LGreen}{g, \alpha, v_0}}_{\textcolor{LGreen}{\boldsymbol{\mu}}})(x) = \tan(\alpha)\, x - \frac{g}{2\,v_0^2 \cos^2(\alpha)}\, x^2$$
+
+:::
+
+::::
+
+::: {.fragment}
+:::: {.mybox}
+
+::: {.mybox-header}
+Le modèle
+:::
+
+::: {.mybox-body}
+
+$$\underbrace{\textcolor{LGreen}{(g,\ \alpha,\ v_0)}}_{\text{paramètres } \textcolor{LGreen}{\boldsymbol{\mu}}} \;\xrightarrow{\quad \mathcal{M} \quad}\; \underbrace{\text{trajectoire}}_{\text{prédiction}}$$
+
+* $\mathcal{M}(\textcolor{LGreen}{\boldsymbol{\mu}})$ est une **fonction** : on donne des nombres, elle **prédit** ce qui va se passer
+* Pas besoin de lancer la balle : on **calcule**
+
+:::
+
+::::
+:::
+
+::: {.fragment}
+[**Ici, c'est facile :** on a une **formule**, on remplace juste $g$, $\alpha$, $v_0$ par des nombres.]{.positive}<br>
+[**Dans la vraie vie, c'est difficile :** pour le poumon, **pas de formule** !]{.important}
+:::
+
+:::
+
+::: {.column width="58%"}
+
+```{python}
+#| echo: false
+from IPython.display import HTML
+
+def traj(g, a_deg, v0, n=200):
+    a = np.radians(a_deg)
+    T = 2*v0*np.sin(a)/g
+    t = np.linspace(0, T, n)
+    return v0*np.cos(a)*t, v0*np.sin(a)*t - 0.5*g*t**2
+
+G_VALUES = [(1.6, "1,6 (Lune)"), (3.7, "3,7 (Mars)"), (6.0, "6"), (9.8, "9,8 (Terre)"),
+            (15.0, "15"), (24.8, "24,8 (Jupiter)")]
+A_VALUES = list(range(10, 81, 5))
+V_VALUES = list(range(5, 26, 1))
+g0, a0, v00 = 9.8, 45, 15
+
+xr, yr = traj(g0, a0, v00)
+fig = go.Figure([
+    go.Scatter(x=xr, y=yr, mode="lines", line=dict(color="#bbbbbb", width=3, dash="dot"),
+               name="référence", hoverinfo="skip"),
+    go.Scatter(x=xr, y=yr, mode="lines", line=dict(color=RED, width=4), name="trajectoire",
+               hovertemplate="x = %{x:.1f} m<br>y = %{y:.1f} m<extra></extra>"),
+])
+
+def slider(name, values, labels, active, y, prefix):
+    return dict(name=name, active=active, y=y, x=0.05, len=0.9, yanchor="top",
+                pad=dict(t=0, b=0), font=dict(size=10),
+                currentvalue=dict(prefix=prefix, font=dict(size=14), offset=6),
+                steps=[dict(method="skip", label=l, value=str(v), args=[None]) for v, l in zip(values, labels)])
+
+fig.update_layout(
+    width=600, height=560, template="plotly_white", showlegend=False,
+    margin=dict(l=55, r=15, t=15, b=215), font=dict(size=13),
+    xaxis=dict(range=[0, 60], title_text="distance x (m)"),
+    yaxis=dict(range=[0, 25], title_text="hauteur y (m)"),
+    sliders=[
+        slider("g", [v for v, _ in G_VALUES], [l for _, l in G_VALUES], 3, -0.17, "gravité g (m/s²) = "),
+        slider("alpha", A_VALUES, [f"{a}°" for a in A_VALUES], A_VALUES.index(a0), -0.42, "angle α = "),
+        slider("v0", V_VALUES, [str(v) for v in V_VALUES], V_VALUES.index(v00), -0.67, "vitesse v₀ (m/s) = "),
+    ],
+)
+
+JS = """
+var gd = document.getElementById('{plot_id}');
+var state = {g: %s, alpha: %s, v0: %s};
+function info(g, a, v0) {
+  var r = a*Math.PI/180;
+  var portee = v0*v0*Math.sin(2*r)/g, hmax = Math.pow(v0*Math.sin(r), 2)/(2*g);
+  return [{text: 'portée : <b>' + portee.toFixed(1) + ' m</b><br>hauteur max : <b>' + hmax.toFixed(1) + ' m</b>',
+           xref: 'paper', yref: 'paper', x: 0.98, y: 0.98, xanchor: 'right', yanchor: 'top', showarrow: false,
+           align: 'left', font: {size: 15, color: '%s'}, bgcolor: 'rgba(255,255,255,0.85)',
+           bordercolor: '%s', borderwidth: 1}];
+}
+function redraw() {
+  var g = state.g, r = state.alpha*Math.PI/180, v0 = state.v0;
+  var T = 2*v0*Math.sin(r)/g, xs = [], ys = [];
+  for (var i = 0; i <= 200; i++) {
+    var t = T*i/200;
+    xs.push(v0*Math.cos(r)*t); ys.push(v0*Math.sin(r)*t - 0.5*g*t*t);
+  }
+  Plotly.restyle(gd, {x: [xs], y: [ys]}, [1]);
+  Plotly.relayout(gd, {annotations: info(g, state.alpha, v0)});
+}
+gd.on('plotly_sliderchange', function(ev) {
+  state[ev.slider.name] = parseFloat(ev.step.value);
+  redraw();
+});
+redraw();
+""" % (g0, a0, v00, RED, RED)
+
+HTML(fig.to_html(include_plotlyjs="require", full_html=False, post_script=JS))
+```
+
+<p style="font-size:0.6em">En pointillés gris : le lancer de référence (Terre, 45°, 15 m/s).</p>
+
+:::
+
+::::
+
+
+## Le modèle du poumon : là, c'est plus dur !
+
+:::: {.columns}
+
+::: {.column width="62%"}
+
+:::: {.mybox style="font-size: 0.8em;"}
+
+::: {.mybox-header}
+Modèle poro-mécanique du poumon (Patte *et al.*, 2022)
+:::
+
+::: {.mybox-body}
+
+Trouver le déplacement $\vect{u}$ et la fraction de tissu $\Phi_s$ tels que
+
+$$
+\begin{cases}
+\displaystyle\int_{\Omega} \matrice{\Sigma} : d_{\vect{u}}\matrice{E}\left( \vect{u^*} \right) \dV = W_{\text{ext}}\left(\vect{u},\vect{u^*}\right) \quad \forall\, \vect{u^*} \\[4mm]
+\displaystyle\int_{\Omega} \left(p_f + \frac{\partial \Psi \left(\vect{u},\Phi_f\right)}{\partial \Phi_s}\right) \Phi_f^* \dV = 0 \quad \forall\, \Phi_f^*
+\end{cases}
+$$
+
+avec la loi de comportement
+
+$$\matrice{\Sigma} = \frac{\partial \Psi_s }{\partial \matrice{E}} + p_f J \matrice{C}^{-1}, \qquad \Psi_s = W_{\text{skel}} + W_{\text{bulk}}$$
+
+$$W_{\text{skel}} = \beta_1\left(I_1 - 3 - 2 \ln J\right) + \beta_2 \left(I_2 - 3 - 4\ln J\right) + \alpha \left( e^{\delta\left(J^2-1-2\ln J \right)} -1\right)$$
+
+$$W_{\text{bulk}} = \kappa \left( \frac{\Phi_s}{1-\Phi_{f0}} -1 -\ln\left( \frac{\Phi_s}{1-\Phi_{f0}}\right) \right), \qquad \matrice{F} = \matrice{1} + \matrice{\nabla}\vect{u}, \quad \matrice{C} = \matrice{F}^T \matrice{F}, \quad J = \det \matrice{F}$$
+
+:::
+
+::::
+
+<p style="font-size:0.6em">Pas besoin de tout comprendre : c'est juste pour montrer à quoi ressemble un « vrai » modèle !</p>
+
+:::
+
+::: {.column width="38%"}
+
+:::: {style='margin-top: 1em;'}
+::::
+
+* Les inconnues ne sont plus des **nombres** mais des **fonctions** : le déplacement $\vect{u}$ de **chaque point** du poumon
+
+::: {.fragment}
+* Aucune **formule** comme pour la parabole : on ne sait **pas** résoudre ça à la main
+:::
+
+::: {.fragment}
+:::: {.mybox}
+::: {.mybox-header}
+Alors comment fait-on ?
+:::
+::: {.mybox-body}
+* On cherche une solution **approchée** avec un ordinateur : ce sont les **méthodes numériques**
+* Et, bonne nouvelle, c'est encore une histoire de **minimum** et de **dérivée** !
+:::
+::::
+:::
+
+:::
+
+::::
+
+
+## Rappel : dérivée et tangente
+
+:::: {.columns}
+
+::: {.column width="58%"}
+
+```{python}
+#| echo: false
+fA = lambda x: x**2 - 2*x + 2
+dfA = lambda x: 2*x - 2
+xs = np.linspace(-1.5, 3.5, 300)
+states, labels = [], []
+for a in np.round(np.arange(-1, 3.0001, 0.1), 1):
+    d = dfA(a)
+    if d < -1e-6:
+        col, msg = RED, "<b>f'(a) < 0</b> : la tangente descend,<br><b>f est décroissante</b> ici."
+    elif d > 1e-6:
+        col, msg = GREEN, "<b>f'(a) > 0</b> : la tangente monte,<br><b>f est croissante</b> ici."
+    else:
+        col, msg = BLUE, "<b>f'(a) = 0</b> : tangente horizontale,<br>c'est le <b>minimum</b> !"
+    tx = np.array([a - 1.2, a + 1.2])
+    states.append(([line(tx, fA(a) + d*(tx - a), col, 3, "dash"), dots([a], [fA(a)], col, 13)],
+                   [note(f"a = {a:.1f}    f'(a) = {d:.1f}<br>{msg}", col)]))
+    labels.append(f"{a:.1f}")
+slider_fig([line(xs, fA(xs))], states, labels, "a = ", active=6,
+           xr=[-1.5, 3.5], yr=[-0.5, 7], xt="x", yt="f(x)").show()
+```
+
+:::
+
+::: {.column width="42%"}
+
+$$f(x) = x^2 - 2x + 2 \qquad f'(x) = 2x - 2$$
+
+::: {.fragment}
+
+| $x$     | $-\infty$ |              | $1$ |              | $+\infty$ |
+|:-------:|:---------:|:------------:|:---:|:------------:|:---------:|
+| $f'(x)$ |           | $-$          | $0$ | $+$          |           |
+| $f(x)$  |           | $\searrow$   | $1$ | $\nearrow$   |           |
+
+: Tableau de variations
+
+:::
+
+:::
+
+::::
+
+::: {.fragment}
+:::: {.mybox}
+::: {.mybox-header}
+À retenir
+:::
+::: {.mybox-body}
+La dérivée est la **pente de la tangente**. Au minimum, la tangente est **horizontale** : $f'(x) = 0$, et $f'$ passe de **négative** à **positive**.
+:::
+::::
+:::
+
+
+## Et si on ne sait pas résoudre $f'(x) = 0$ ? On descend la pente !
+
+
+:::: {.columns}
+
+::: {.column width="45%"}
+
+:::: {.mybox}
+
+::: {.mybox-header}
+Algorithme du gradient (une suite !)
+:::
+
+::: {.mybox-body}
+
+$$x_{n+1} = x_n - \eta \, f'(x_n)$$
+
+* Si $f'(x_n) < 0$ (ça descend vers la droite) : on **avance** vers la droite
+* Si $f'(x_n) > 0$ (ça descend vers la gauche) : on **recule**
+* $\eta$ = la **taille du pas** (ici $\eta = 0{,}1$)
+
+:::
+
+::::
+
+::: {.fragment}
+* Comme un randonneur dans le brouillard : il ne voit que la **pente sous ses pieds**, et il descend.
+* [Attention : selon le point de départ, on peut s'arrêter dans un creux qui n'est **pas le plus bas** (minimum *local*) : comparez le départ rouge et le départ bleu.]{.warning}
+* C'est exactement comme ça qu'on **entraîne les IA**.
+:::
+
+:::
+
+::: {.column width="55%"}
+
+```{python}
+#| echo: false
+fG = lambda x: x**4/4 - x**2 + x/2
+dfG = lambda x: x**3 - 2*x + 0.5
+eta = 0.1
+xs = np.linspace(-2.4, 2.4, 300)
+
+def walk(x0, n):
+    pts = [x0]
+    for _ in range(n):
+        pts.append(pts[-1] - eta*dfG(pts[-1]))
+    return np.array(pts)
+
+states, labels = [], []
+for n in range(0, 31):
+    A, B = walk(2.0, n), walk(-0.4, n)
+    states.append(([line(A, fG(A), RED, 1.5, "dot"), dots(A, fG(A), RED, 9),
+                    line(B, fG(B), BLUE, 1.5, "dot"), dots(B, fG(B), BLUE, 9)],
+                   [note(f"<b>n = {n}</b><br><span style='color:{RED}'>départ à 2 : x<sub>n</sub> = {A[-1]:.3f}</span><br>"
+                         f"<span style='color:{BLUE}'>départ à −0,4 : x<sub>n</sub> = {B[-1]:.3f}</span>")]))
+    labels.append(str(n))
+slider_fig([line(xs, fG(xs))], states, labels, "Nombre de pas n = ", active=0,
+           xr=[-2.4, 2.4], yr=[-2.2, 2.5], xt="x", yt="f(x)", height=420).show()
+```
+
+:::
+
+::::
+
+
+## Avec beaucoup d'inconnues : le gradient
+
+:::: {.columns}
+
+::: {.column width="50%"}
+
+* En vrai, la forme d'un poumon ou sa déformation se décrit avec **des milliers de nombres** $x_1, x_2, \dots, x_N$
+* On a donc une fonction de **plusieurs variables** $E(x_1, \dots, x_N)$
+* On peut dériver par rapport à **chaque** variable, en gardant les autres fixes : ça donne **une pente par direction**
+* La liste de toutes ces pentes s'appelle le **gradient**
+
+::: {.fragment}
+:::: {.mybox}
+::: {.mybox-header}
+Le même algorithme
+:::
+::: {.mybox-body}
+L'algorithme ne change pas : **chaque nombre** avance dans le sens qui fait **descendre** l'énergie.
+$$x_i \leftarrow x_i - \eta \times (\text{pente dans la direction } i)$$
+:::
+::::
+:::
+
+:::
+
+::: {.column width="50%"}
+
+```{python}
+#| echo: false
+landscape_fig(width=500, height=470).show()
+```
+
+<p style="font-size:0.6em">Énergie à 2 variables vue de dessus (lignes de niveau, plus clair = plus bas). Faites-la tourner à la souris pour voir la cuvette en 3D !</p>
+
+:::
+
+::::
+
+
+# Partie 2 -- Retrouver la forme du poumon {.part-slide}
+
++--------------------------------------------------------------+
+|  **Une image, c'est une fonction**                           |
++--------------------------------------------------------------+
+|  **Optimisation de forme : trouver le bord par la dérivée**  |
++--------------------------------------------------------------+
+|  **Une bibliothèque de poumons**                             |
++--------------------------------------------------------------+
+
+
+## Une image médicale, c'est une fonction
+
+:::: {.columns}
+
+::: {.column width="45%"}
+
+![Images de scanner : en 3D, chaque petit cube (voxel) a une couleur](Figures/Movies/tracking_3D_lung_raw.mp4){ height="320" loop="true" autoplay=true}
+
+:::
+
+::: {.column width="55%"}
+
+* Une image = une **fonction** qui, à chaque point $x$, associe un **niveau de gris** $I(x)$
+* Le poumon contient de l'air : il apparaît **sombre** au scanner
+
+::: {.fragment}
+:::: {.mybox}
+
+::: {.mybox-header}
+L'astuce
+:::
+
+::: {.mybox-body}
+
+On décale les niveaux de gris pour que
+
+$$I(x) \begin{cases} < 0 & \text{dans le poumon} \\ > 0 & \text{en dehors} \end{cases}$$
+
+**Trouver le poumon** = trouver la région $\omega$ où $I$ est **négative**.
+
+:::
+
+::::
+:::
+
+::: {.fragment}
+Idée : choisir $\omega$ pour que $\displaystyle\int_{\omega} I(x)\,\mathrm{d}x$ soit la **plus petite possible**.
+:::
+
+:::
+
+::::
+
+
+## Optimisation de forme en 1D : un intervalle $[a\,;\,b]$
+
+
+:::: {.columns}
+
+::: {.column width="56%"}
+
+```{python}
+#| echo: false
+I = lambda x: (x - 2)*(x - 5)/4
+G = lambda x: (x**3/3 - 3.5*x**2 + 10*x)/4
+xs = np.linspace(0, 7, 400)
+strip = go.Heatmap(x=xs, y=[-1.6, -1.25], z=[I(xs), I(xs)], colorscale=[[0, "#111111"], [1, "#eeeeee"]],
+                   zmin=-0.6, zmax=0.6, showscale=False, hoverinfo="skip")
+states, labels = [], []
+a, b, step = 3.2, 3.8, 0.9
+for it in range(0, 21):
+    if it > 0:
+        a, b = a + step*I(a), b - step*I(b)
+    xi = np.linspace(a, b, 120)
+    neg = go.Scatter(x=np.r_[xi, xi[::-1]], y=np.r_[np.minimum(I(xi), 0), 0*xi], fill="toself",
+                     fillcolor="rgba(67,176,42,0.45)", line=dict(width=0), hoverinfo="skip")
+    pos = go.Scatter(x=np.r_[xi, xi[::-1]], y=np.r_[np.maximum(I(xi), 0), 0*xi], fill="toself",
+                     fillcolor="rgba(206,0,55,0.45)", line=dict(width=0), hoverinfo="skip")
+    J = G(b) - G(a)
+    states.append(([neg, pos, line([a, a], [-1.6, 2.6], BLUE, 2), line([b, b], [-1.6, 2.6], BLUE, 2)],
+                   [note(f"<b>Itération {it}</b><br>a = {a:.2f}   I(a) = {I(a):+.2f}<br>b = {b:.2f}   I(b) = {I(b):+.2f}<br>"
+                         f"J = ∫ I = <b>{J:.3f}</b>   (minimum : {G(5) - G(2):.3f})")]))
+    labels.append(str(it))
+slider_fig([strip, line(xs, I(xs))], states, labels, "Itération ", active=0,
+           xr=[0, 7], yr=[-1.6, 2.6], xt="x", yt="I(x)", height=420).show()
+```
+
+<p style="font-size:0.6em">Bande grise en bas : l'« image » 1D (sombre = poumon). À chaque itération : $a \leftarrow a + \eta\, I(a)$ et $b \leftarrow b - \eta\, I(b)$.</p>
+
+:::
+
+::: {.column width="44%"}
+
+$$J(a,b) = \int_a^b I(x)\,\mathrm{d}x = G(b) - G(a)$$
+avec $G$ une **primitive** de $I$.
+
+::: {.fragment}
+**Dérivée par rapport au bord $b$ :**
+$$\frac{\mathrm{d}J}{\mathrm{d}b} = G'(b) = I(b)$$
+
+* $I(b) < 0$ : pousser $b$ vers la droite **fait baisser** $J$ (on ajoute de l'aire [verte]{.positive})
+* $I(b) > 0$ : il faut **reculer** $b$ (on enlève de l'aire [rouge]{.important})
+:::
+
+::: {.fragment}
+:::: {.mybox}
+::: {.mybox-header}
+Résultat
+:::
+::: {.mybox-body}
+Le minimum est atteint quand $I(a) = I(b) = 0$ : les bords s'arrêtent **exactement sur le bord de l'organe**.
+:::
+::::
+:::
+
+:::
+
+::::
+
+
+## Optimisation de forme en 3D
+
+:::: {.columns}
+
+::: {.column width="50%"}
+
+* Même idée, mais le « bord » est maintenant une **surface**
+* On part d'une forme simple (une sphère, une forme moyenne...)
+* On la décrit par un **déplacement** $u$ de chacun de ses points :
+$$\text{point final} = \text{point de départ} + u$$
+
+::: {.fragment}
+:::: {.mybox}
+
+::: {.mybox-header}
+La « dérivée de forme »
+:::
+
+::: {.mybox-body}
+* Comme en 1D, on calcule comment $\displaystyle\int_{\omega} I$ change quand on **pousse un peu** chaque point du bord
+* Chaque point avance si l'image est **sombre** devant lui, recule sinon
+* On **lisse** ces petits déplacements pour garder une forme **régulière** (pas de pics)
+* Et on répète : c'est l'**algorithme du gradient** !
+:::
+
+::::
+:::
+
+:::
+
+::: {.column width="50%"}
+
+![La forme se déforme pas à pas jusqu'à épouser le poumon dans l'image](Figures/Movies/Reduced+Full_kinematics.mp4){ height="270" loop="true" autoplay=true fig-align="center"}
+
+::::: {.fragment}
+
+:::: {.mybox style="font-size: 0.62em;"}
+
+::: {.mybox-header-bis}
+En vrai : on fait pareil... en plus compliqué !
+:::
+
+::: {.mybox-body}
+
+$$\omega = \argmin_{\omega} \underbrace{\int_{\omega} I(\vect{x}) \,\mathrm{d}\omega}_{\Psi(\omega)} = \argmin_{\vect{u}} \int_{\Omega} I \circ \Phi(\vect{X})\, J \,\mathrm{d}\Omega, \qquad \Phi = I_d + \vect{u}$$
+
+**Dérivée de forme**
+$$D\Psi(\omega)(\vect{u}^*) = \int_{\Omega} \vect{\nabla} I \cdot \vect{u}^* J \,\mathrm{d}\Omega + \int_{\Omega} I \circ \Phi \, \matrice{F}^{-T} : \matrice{\nabla}\vect{u}^* J \,\mathrm{d}\Omega$$
+
+**Gradient de Sobolev** (le « lissage »)
+$$D\Psi(\vect{u})(\vect{v}^*) = \left(\nabla^H \Psi(\vect{u}), \vect{v}^* \right)_H, \quad \left(\vect{u}, \vect{v}^* \right)_H := \int_{\omega} \matrice{\nabla_s}\vect{u} : \matrice{\nabla_s}\vect{v}^* \,\mathrm{d}\omega + \alpha \int_{\omega} \vect{u} \cdot \vect{v}^* \,\mathrm{d}\omega$$
+
+:::
+
+::::
+
+:::::
+
+:::
+
+::::
+
+
+## Une bibliothèque de poumons
+
+:::: {.columns}
+
+::: {.column width="55%"}
+
+::: {.r-stack}
+
+:::::: {.fragment fragment-index=1 .fade-out}
+
+<iframe width="100%" height="420" src="https://alexandredabyseesaram.github.io/Resources/AR/3D_lung_AR.html"></iframe>
+
+::::::
+
+:::::: {.fragment fragment-index=1 .fade-in}
+
+![Des dizaines de poumons de patients, retrouvés automatiquement](Figures/compiled_grid_lung_mappings_coloured.png){ height="420" fig-align="center" .lightbox}
+
+::::::
+
+:::
+
+:::
+
+::: {.column width="45%"}
+
+* En répétant l'opération sur les scanners de **nombreux patients**, on obtient une **bibliothèque de formes**
+* Chaque poumon est **différent** : taille, courbure, position du diaphragme...
+
+::: {.fragment fragment-index=2}
+:::: {.mybox}
+
+::: {.mybox-header}
+Résumer une forme en quelques nombres
+:::
+
+::: {.mybox-body}
+* Une forme = des **milliers** de nombres
+* Mais les poumons se ressemblent : on écrit
+$$\begin{aligned}\text{forme} \approx\ & \text{forme moyenne} \\ & + \textcolor{LGreen}{\mu_1} \times \text{variation}_1 + \textcolor{LGreen}{\mu_2} \times \text{variation}_2 + \dots\end{aligned}$$
+* Quelques **curseurs** $\textcolor{LGreen}{\mu_1}, \textcolor{LGreen}{\mu_2}, \dots$ suffisent à décrire le poumon d'un patient
+:::
+
+::::
+:::
+
+:::
+
+::::
+
+
+# Partie 3 -- Faire respirer le poumon, en temps réel {.part-slide}
+
++--------------------------------------------------------------+
+|  **Découper en petits morceaux : le maillage**               |
++--------------------------------------------------------------+
+|  **Un réseau de neurones qu'on comprend**                    |
++--------------------------------------------------------------+
+|  **Gagner du temps : séparer les variables**                 |
++--------------------------------------------------------------+
+
+
+## Calculer la déformation : minimiser l'énergie
+
+:::: {.columns}
+
+::: {.column width="42%"}
+
+![Poumon soumis à la pression de l'air et à la gravité](Schemes/lung_pressure_zoomed.svg){width=70% fig-align="center"}
+
+:::
+
+::: {.column width="58%"}
+
+* Comme une bille qui s'arrête au fond d'un bol : le poumon prend la forme qui **minimise son énergie**
+$$E(u) = \text{énergie de déformation du tissu} - \text{travail de la pression et de la gravité}$$
+* L'inconnue n'est plus un nombre $x$, mais une **fonction** $u$ : le **déplacement** de chaque point du poumon
+
+::: {.fragment}
+:::: {.mybox}
+::: {.mybox-header}
+Le problème
+:::
+::: {.mybox-body}
+On ne sait pas manipuler une fonction « entière » dans un ordinateur : il faut la décrire avec **un nombre fini de nombres**.
+:::
+::::
+:::
+
+:::
+
+::::
+
+
+## Le maillage : des fonctions affines par morceaux
+
+
+:::: {.columns}
+
+::: {.column width="55%"}
+
+```{python}
+#| echo: false
+uM = lambda x: np.sin(1.3*x) + 0.25*x
+xs = np.linspace(0, 6, 300)
+states, labels = [], []
+for nM in range(2, 31):
+    xn = np.linspace(0, 6, nM)
+    states.append(([line(xn, uM(xn), BLUE, 3), dots(xn, uM(xn), RED, 9)],
+                   [note(f"{nM} nœuds", BLUE)]))
+    labels.append(str(nM))
+slider_fig([line(xs, uM(xs), "#bbbbbb", 4)], states, labels, "Nombre de points : ", active=2,
+           xr=[0, 6], yr=[-1.2, 2.6], xt="position x", yt="déplacement u(x)", width=540, height=420).show()
+```
+
+<p style="font-size:0.6em">Gris : la vraie solution. Bleu : son approximation par des segments.</p>
+
+:::
+
+::: {.column width="45%"}
+
+* On place des **points** (les **nœuds**) et on relie leurs valeurs par des **segments**
+* Entre deux nœuds, la fonction est **affine** : $u(x) = m x + p$
+* Les inconnues sont juste les **valeurs aux nœuds**
+* Plus il y a de points, **plus c'est précis**... et plus c'est **long** à calculer
+
+::: {.fragment}
+En 3D, on découpe le poumon en petits **tétraèdres** : c'est la **méthode des éléments finis**.
+
+![](Figures/Movies/Meshed_lung.mp4){ height="250" loop="true" autoplay=true fig-align="center"}
+:::
+
+:::
+
+::::
+
+
+## Un réseau de neurones... qu'on comprend
+
+:::: {.columns}
+
+::: {.column width="55%"}
+
+* Un **réseau de neurones** est une grosse **fonction** avec des paramètres réglables
+* L'« entraîner » = trouver les paramètres qui **minimisent** une fonction (la « perte »)
+  * avec l'**algorithme du gradient** !
+  * l'ordinateur calcule tout seul les **dérivées** (dérivation automatique)
+
+::: {.fragment}
+:::: {.mybox}
+::: {.mybox-header}
+Notre approche
+:::
+::: {.mybox-body}
+* On construit un réseau qui calcule **exactement** la fonction affine par morceaux du maillage
+* Chaque paramètre a un **sens** : la valeur en un nœud, ou la **position** d'un nœud
+  * [pas de « boîte noire »]{.positive}
+* La perte à minimiser, c'est **l'énergie physique** : pas besoin de données d'entraînement
+:::
+::::
+:::
+
+:::
+
+::: {.column width="45%"}
+
+![Les fonctions « chapeau » du maillage, écrites comme un réseau de neurones](Figures/HiDeNN_Space_2.svg){width=95%}
+
+
+:::
+
+::::
+
+
+## Trop de cas possibles : séparer les variables {auto-animate=true}
+
+::: columns
+
+::: {.column width="50%"}
+
+:::{.mybox}
+
+::::{.mybox-header}
+Le modèle pour tous les patients
+::::
+
+::::{.mybox-body}
+
+* Le résultat dépend de **paramètres** $\textcolor{LGreen}{\boldsymbol{\mu}}$ propres à chaque patient : rigidité $E$, pression $p$, forme...
+  * comme $g, \alpha, v_0$ pour la balle !
+* Chaque paramètre en plus multiplie le travail par $1\,000$...
+
+::: {.r-stack}
+::: {data-id="1"}
+$$u(\textcolor{Blue}{x}, \underbrace{\textcolor{LGreen}{E}, \textcolor{LGreen}{p}, \dots}_{\textcolor{LGreen}{\boldsymbol{\mu}}}) = \mathcal{M}(\textcolor{LGreen}{\boldsymbol{\mu}})(\textcolor{Blue}{x})$$
+:::
+:::
+
+::::
+
+:::
+
+:::
+
+::: {.column width="50%"}
+
+**Toutes les combinaisons**
+
+::: {.r-stack}
+::: {data-id="2"}
+![](Schemes/PGD_3D_cube.svg){height=250 fig-align="center"}
+:::
+:::
+
+::: {.r-stack}
+::: {data-id="3"}
+* $10\,000$ nœuds $\times$ $1\,000$ valeurs de $E$ $\times$ $1\,000$ valeurs de $p$
+  * $= \textcolor{red}{10^{10}}$ nombres à calculer !
+:::
+:::
+
+:::
+
+:::
+
+
+## Trop de cas possibles : séparer les variables {auto-animate=true visibility="uncounted"}
+
+::: columns
+
+::: {.column width="50%"}
+
+:::{.mybox}
+
+::::{.mybox-header}
+L'astuce : séparer les variables
+::::
+
+::::{.mybox-body}
+
+* Une **somme de produits** de fonctions d'**une seule variable** (méthode « PGD »)
+* $\textcolor{Blue}{X_i(x)}$ : modes d'**espace** ; $\textcolor{LGreen}{A_i(E)}, \textcolor{LGreen}{B_i(p)}$ : modes des **paramètres**
+
+::: {.r-stack}
+::: {data-id="1"}
+$$u(\textcolor{Blue}{x}, \underbrace{\textcolor{LGreen}{E}, \textcolor{LGreen}{p}}_{\textcolor{LGreen}{\boldsymbol{\mu}}}) \approx \sum_{i=1}^{m} \underbrace{\textcolor{Blue}{X_i(x)}}_{\text{espace}} \times \underbrace{\textcolor{LGreen}{A_i(E)} \times \textcolor{LGreen}{B_i(p)}}_{\text{paramètres } \textcolor{LGreen}{\boldsymbol{\mu}}}$$
+:::
+:::
+
+::::
+
+:::
+
+:::
+
+::: {.column width="50%"}
+
+**Toutes les combinaisons**
+
+::: {.r-stack}
+::: {data-id="2"}
+![](Schemes/PGD_3D.svg){height=250 fig-align="center"}
+:::
+:::
+
+::: {.r-stack}
+::: {data-id="3"}
+* De $\textcolor{red}{10^{10}}$ nombres à $\textcolor{Blue}{m \times (10\,000 + 2 \times 1\,000)}$
+  * *ex.* $m = 5$ : $\textcolor{red}{10^{10}} \gg \textcolor{Blue}{6 \times 10^4}$
+:::
+:::
+
+:::
+
+:::
+
+::: {.fragment}
+:::{.mybox}
+::::{.mybox-header-bis}
+Le vrai problème : trouver les modes en minimisant l'énergie
+::::
+::::{.mybox-body style="font-size: 0.85em;"}
+
+$$
+\boldsymbol{\theta^{\star}} = \left(\left\{\textcolor{Blue}{X_i} \right\}_{i\in \llbracket 1,m\rrbracket},\left\{\textcolor{LGreen}{A_i}, \textcolor{LGreen}{B_i} \right\}_{i\in \llbracket 1,m\rrbracket} \right) = \argmin_{\boldsymbol{\theta}} ~\underbrace{\int_{\mathcal{B}} E_p\left(u_{\boldsymbol{\theta}}\left(\textcolor{Blue}{x},\textcolor{LGreen}{\boldsymbol{\mu}}\right)\right) \mathrm{d}\textcolor{LGreen}{\boldsymbol{\mu}}}_{\mathcal{L}}
+$$
+
+* On ajoute les termes **un par un**, tant que l'**énergie diminue**, et on trouve chaque terme par **descente de gradient** !
+::::
+:::
+:::
+
+
+## Résultat : un poumon qui respire, en direct
+
+:::: {.columns}
+
+::: {.column width="38%"}
+
+:::: {.mybox}
+::: {.mybox-header}
+Ce que fait le modèle
+:::
+::: {.mybox-body}
+* **8 curseurs** : rigidité, pression de l'air, gravité (2 angles), poussée du **diaphragme** et de la **cage thoracique**...
+* Bougez un curseur : la réponse est **instantanée**
+  * le calcul lourd a été fait **une seule fois**, à l'avance
+* Erreur de **quelques %** par rapport à un calcul complet
+:::
+::::
+
+::: {.fragment}
+* Avec **16 termes** dans la somme, l'énergie ne baisse presque plus : on s'arrête
+:::
+
+:::
+
+::: {.column width="62%"}
+
+<iframe width="100%" height="580" src="Resources/AR/Breathing_ROM_SVK_8D_diaB.html" style="border:0" allow="fullscreen" allowfullscreen></iframe>
+
+:::
+
+::::
+
+
+## Ce qu'il faut retenir
+
+:::: {.columns}
+
+::: {.column width="55%"}
+
+:::: {.mybox}
+
+::: {.mybox-header}
+Une idée, trois usages
+:::
+
+::: {.mybox-body}
+
+* La **dérivée** dit dans quel sens une fonction **monte** ou **descend**
+* Le **minimum** est là où la dérivée **change de signe**
+* On s'en sert pour :
+  1. trouver la **forme** du poumon dans un scanner
+  2. calculer comment il se **déforme**
+  3. **entraîner** un réseau de neurones
+* Et pour aller vite : **séparer les variables**
+
+:::
+
+::::
+
+:::
+
+::: {.column width="45%"}
+
+:::: {.mybox}
+
+::: {.mybox-header}
+Et demain ?
+:::
+
+::: {.mybox-body}
+* Des jumeaux numériques pour **chaque patient**
+  * aider au **diagnostic**
+  * régler un **respirateur artificiel**
+* Optimiser la forme de **prothèses** ou d'organes **imprimés en 3D**
+:::
+
+::::
+
+![](Figures/Movies/AR_lungs.mp4){ height="200" loop="true" autoplay=true fig-align="center"}
+
+:::
+
+::::
+
+
+## Merci de votre attention !
+
+:::: {.columns}
+
+::: {.column width="60%"}
+
+![](Figures/Movies/Lungs_digital_twin.mp4){height=430 loop="true" autoplay=true fig-align="center"}
+
+:::
+
+::: {.column width="40%"}
+
+:::: {style='margin-top: 4em;'}
+::::
+
+**Des questions ?**
+
+:::: {style='margin-top: 1.5em;'}
+::::
+
+|![](Figures/QR_code.svg){width=60%}|
+|:--:|
+|[Pour en savoir plus](https://alexandredabyseesaram.github.io/)|
+
+:::
+
+::::
+
+
+## Annexe : la nature aime les minimums {visibility="uncounted"}
+
+
+:::: {.columns}
+
+::: {.column width="45%"}
+
+:::: {.mybox}
+
+::: {.mybox-header}
+Un ressort qu'on tire avec une force $F$
+:::
+
+::: {.mybox-body}
+
+* L'**énergie** du système quand le ressort s'allonge de $x$ :
+$$E(x) = \underbrace{\tfrac{1}{2} k x^2}_{\text{énergie du ressort}} \; - \underbrace{F x}_{\text{travail de la force}}$$
+
+* La position d'équilibre est celle qui **minimise** $E$ :
+
+::: {.fragment}
+$$E'(x) = kx - F = 0 \quad \Longrightarrow \quad \boxed{F = k\,x}$$
+C'est la **loi de Hooke**, vue en physique !
+:::
+
+:::
+
+::::
+
+::: {.fragment}
+* Une bille dans un bol s'arrête au **fond** : même principe.
+* Un poumon qui se gonfle : **même principe**, mais avec des **millions** d'inconnues au lieu d'une seule.
+:::
+
+:::
+
+::: {.column width="55%"}
+
+```{python}
+#| echo: false
+k = 2.0
+E = lambda x, F: 0.5*k*x**2 - F*x
+xs = np.linspace(-1, 3, 300)
+states, labels = [], []
+for F in np.round(np.arange(0, 4.0001, 0.2), 1):
+    xe = F / k
+    states.append(([line(xs, E(xs, F)),
+                    line([xe, xe], [-4.5, 4], BLUE, 2, "dash"),
+                    dots([xe], [E(xe, F)], BLUE, 14)],
+                   [note(f"F = {F:.1f}<br>équilibre : x = F/k = <b>{xe:.2f}</b>", BLUE)]))
+    labels.append(f"{F:.0f}" if F == int(F) else f"{F:.1f}")
+slider_fig([], states, labels, "Force F = ", active=10,
+           xr=[-1, 3], yr=[-4.5, 4], xt="allongement x", yt="énergie E(x)").show()
+```
+
+:::
+
+::::
